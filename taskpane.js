@@ -1,0 +1,108 @@
+const CLIENT_ID = "7840216f-eb0f-45e0-9811-e6e8977bee5b";
+const TENANT_ID = "2a8976da-96d2-40b7-b485-aeaee79f433b";
+const HOST = "https://proallyworld.sharepoint.com";
+
+const $ = (id) => document.getElementById(id);
+const say = (text) => { $("status").textContent = text; };
+let pca, port, channelId;
+
+Office.onReady(async () => {
+  try {
+    pca = await msal.createNestablePublicClientApplication({
+      auth: { clientId: CLIENT_ID, authority: `https://login.microsoftonline.com/${TENANT_ID}` }
+    });
+    $("open").disabled = false;
+  } catch (e) { say("Sign-in setup failed: " + e.message); }
+});
+
+async function getToken(resource) {
+  const origin = new URL(resource).origin;
+  if (origin !== HOST) throw new Error("Unexpected resource: " + origin);
+  const request = { scopes: [`${origin}/.default`] };
+  try { return (await pca.acquireTokenSilent(request)).accessToken; }
+  catch { return (await pca.acquireTokenPopup(request)).accessToken; }
+}
+
+$("open").onclick = async () => {
+  try {
+    const site = new URL($("site").value.trim());
+    if (site.origin !== HOST) return say("Enter a " + HOST + " address.");
+    say("Signing in…");
+    const token = await getToken(site.href);
+    channelId = crypto.randomUUID();
+    const options = {
+      sdk: "8.0",
+      entry: { sharePoint: {} },
+      authentication: {},
+      messaging: { origin: location.origin, channelId },
+      selection: { mode: "single" },
+      typesAndSources: { mode: "files" }
+    };
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.target = "picker";
+    form.action = site.href.replace(/\/$/, "") + "/_layouts/15/FilePicker.aspx?" +
+      new URLSearchParams({ filePicker: JSON.stringify(options) });
+    const field = document.createElement("input");
+    field.type = "hidden"; field.name = "access_token"; field.value = token;
+    form.append(field);
+    document.body.append(form);
+    form.submit();
+    form.remove();
+    say("");
+  } catch (e) { say("Could not open SharePoint: " + e.message); }
+};
+
+window.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (event.source !== $("picker").contentWindow || event.origin !== HOST) return;
+  if (msg.type !== "initialize" || msg.channelId !== channelId) return;
+  port = event.ports[0];
+  port.addEventListener("message", onPickerMessage);
+  port.start();
+  port.postMessage({ type: "activate" });
+});
+
+async function onPickerMessage({ data: msg }) {
+  if (msg.type !== "command") return;
+  port.postMessage({ type: "acknowledge", id: msg.id });
+  const reply = (data) => port.postMessage({ type: "result", id: msg.id, data });
+  const command = msg.data;
+  try {
+    if (command.command === "authenticate") {
+      reply({ result: "token", token: await getToken(command.resource) });
+    } else if (command.command === "pick") {
+      await insertLink(command.items[0]);
+      reply({ result: "success" });
+      say("Link inserted.");
+    } else if (command.command === "close") {
+      $("picker").src = "about:blank";
+    } else {
+      reply({ result: "error", error: { code: "unsupportedCommand", message: command.command }, isExpected: true });
+    }
+  } catch (e) {
+    reply({ result: "error", error: { code: "failed", message: e.message } });
+    say("Could not insert the link: " + e.message);
+  }
+}
+
+async function insertLink(item) {
+  const endpoint = item["@sharepoint.endpoint"];
+  const token = await getToken(endpoint);
+  const res = await fetch(`${endpoint}/drives/${item.parentReference.driveId}/items/${item.id}`,
+    { headers: { Authorization: "Bearer " + token } });
+  if (!res.ok) throw new Error("SharePoint returned " + res.status);
+  const file = await res.json();
+  const body = Office.context.mailbox.item.body;
+  const type = await officeCall((done) => body.getTypeAsync(done));
+  const a = document.createElement("a");
+  a.href = file.webUrl; a.textContent = file.name;
+  const isHtml = type === Office.CoercionType.Html;
+  await officeCall((done) => body.setSelectedDataAsync(
+    isHtml ? a.outerHTML : `${file.name}: ${file.webUrl}`, { coercionType: type }, done));
+}
+
+function officeCall(start) {
+  return new Promise((resolve, reject) => start((r) =>
+    r.status === Office.AsyncResultStatus.Succeeded ? resolve(r.value) : reject(new Error(r.error.message))));
+}
