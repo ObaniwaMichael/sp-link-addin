@@ -9,3 +9,4 @@
 6. Test: open https://aka.ms/olksideload > My add-ins > Add a custom add-in > from file > `manifest.xml`.
 7. Staff rollout: Microsoft 365 admin center > Integrated apps > Upload custom apps.
 # sp-link-addin
+# sp-link-addin
