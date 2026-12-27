@@ -10,7 +10,8 @@
 body{margin:0;height:100vh;display:flex;flex-direction:column;font-family:"Segoe UI",sans-serif;font-size:14px;color:#1b1b1b;background:#fff}
 header{padding:12px;border-bottom:3px solid #03787c}
 label{display:block;margin-bottom:4px}
-input,button{font:inherit;box-sizing:border-box;width:100%;padding:8px}
+input,select,button{font:inherit;box-sizing:border-box;width:100%;padding:8px}
+select{margin-bottom:8px}
 button{margin-top:8px;background:#03787c;color:#fff;border:0;cursor:pointer}
 button:disabled{opacity:.5}
 #status{margin:8px 0 0;min-height:1.2em}
@@ -19,6 +20,10 @@ iframe{flex:1;border:0;width:100%}
 </head>
 <body>
 <header>
+  <label for="sites">Choose a site</label>
+  <select id="sites">
+    <option value="">Choose a site</option>
+  </select>
   <label for="site">SharePoint site</label>
   <input id="site" value="https://proallyworld.sharepoint.com">
   <button id="open" disabled>Browse files</button>

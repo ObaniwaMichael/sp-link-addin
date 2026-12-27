@@ -12,8 +12,38 @@ Office.onReady(async () => {
       auth: { clientId: CLIENT_ID, authority: `https://login.microsoftonline.com/${TENANT_ID}` }
     });
     $("open").disabled = false;
+    await loadSites();
   } catch (e) { say("Sign-in setup failed: " + e.message); }
 });
+
+async function loadSites() {
+  try {
+    const token = await getToken(HOST);
+    const res = await fetch(
+      HOST + "/_api/search/query?querytext='contentclass:STS_Site'&selectproperties='Title,Path'&rowlimit=200&trimduplicates=false",
+      { headers: { Authorization: "Bearer " + token, Accept: "application/json;odata=nometadata" } }
+    );
+    if (!res.ok) throw new Error("SharePoint returned " + res.status);
+    const data = await res.json();
+    const rows = data.PrimaryQueryResult.RelevantResults.Table.Rows || [];
+    const sites = rows.map((row) => {
+      const cell = Object.fromEntries((row.Cells || []).map((c) => [c.Key, c.Value]));
+      return { title: cell.Title, path: cell.Path };
+    }).filter((s) => s.title && s.path)
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const select = $("sites");
+    for (const site of sites) {
+      const option = document.createElement("option");
+      option.value = site.path;
+      option.textContent = site.title;
+      select.append(option);
+    }
+  } catch (e) { say("Could not load sites: " + e.message); }
+}
+
+$("sites").onchange = () => {
+  if ($("sites").value) $("site").value = $("sites").value;
+};
 
 async function getToken(resource) {
   const origin = new URL(resource).origin;
