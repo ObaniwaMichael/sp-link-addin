@@ -17,7 +17,7 @@ Office.onReady(async () => {
 
 async function getToken(resource) {
   const origin = new URL(resource).origin;
-  if (origin !== HOST) throw new Error("Unexpected resource: " + origin);
+  if (![HOST, "https://proallyworld-my.sharepoint.com"].includes(origin)) throw new Error("Unexpected resource: " + origin);
   const request = { scopes: [`${origin}/.default`] };
   try { return (await pca.acquireTokenSilent(request)).accessToken; }
   catch { return (await pca.acquireTokenPopup(request)).accessToken; }
