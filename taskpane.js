@@ -100,7 +100,7 @@ async function onPickerMessage({ data: msg }) {
   const command = msg.data;
   try {
     if (command.command === "authenticate") {
-      reply({ result: "token", token: await getToken(command.resource) });
+      reply({ result: "token", token: await getToken(resourceUrl(command.resource)) });
     } else if (command.command === "pick") {
       await insertLink(command.items[0]);
       reply({ result: "success" });
@@ -116,13 +116,47 @@ async function onPickerMessage({ data: msg }) {
   }
 }
 
-async function insertLink(item) {
+function isAbsoluteHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function resourceUrl(resource) {
+  if (isAbsoluteHttpUrl(resource)) return resource;
+  try { return new URL(resource || "", HOST).href; } catch { return HOST; }
+}
+
+async function fetchDriveItem(url, resource) {
+  const token = await getToken(resource);
+  return fetch(url, { headers: { Authorization: "Bearer " + token } });
+}
+
+async function resolveFile(item) {
+  if (!item) throw new Error("fields: ; HTTP status: none");
+  if (isAbsoluteHttpUrl(item.webUrl) && item.name) return { name: item.name, webUrl: item.webUrl };
+  const driveId = item.parentReference && item.parentReference.driveId;
   const endpoint = item["@sharepoint.endpoint"];
-  const token = await getToken(endpoint);
-  const res = await fetch(`${endpoint}/drives/${item.parentReference.driveId}/items/${item.id}`,
-    { headers: { Authorization: "Bearer " + token } });
-  if (!res.ok) throw new Error("SharePoint returned " + res.status);
-  const file = await res.json();
+  let status = "none";
+  if (isAbsoluteHttpUrl(endpoint)) {
+    const res = await fetchDriveItem(`${endpoint}/drives/${driveId}/items/${item.id}`, endpoint);
+    status = String(res.status);
+    if (res.ok) return await res.json();
+  } else if (driveId && item.id) {
+    for (const origin of [HOST, "https://proallyworld-my.sharepoint.com"]) {
+      const res = await fetchDriveItem(`${origin}/_api/v2.0/drives/${driveId}/items/${item.id}`, origin);
+      status = String(res.status);
+      if (res.ok) return await res.json();
+    }
+  }
+  throw new Error("fields: " + Object.keys(item || {}).join(", ") + "; HTTP status: " + status);
+}
+
+async function insertLink(item) {
+  const file = await resolveFile(item);
   const body = Office.context.mailbox.item.body;
   const type = await officeCall((done) => body.getTypeAsync(done));
   const a = document.createElement("a");
